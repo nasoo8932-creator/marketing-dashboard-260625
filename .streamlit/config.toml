@@ -1,0 +1,68 @@
+[theme]
+base = "light"
+
+# 무지개 메인 컬러 — 보라
+primaryColor = "#8B5CF6"
+
+# 배경
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F3FF"
+
+# 텍스트
+textColor = "#1E1B4B"
+linkColor = "#7C3AED"
+
+# 테두리
+borderColor = "#DDD6FE"
+baseRadius = "large"
+buttonRadius = "full"
+showWidgetBorder = true
+showSidebarBorder = true
+
+# 폰트
+font = "'Nunito':https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap"
+headingFont = "'Nunito':https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 14
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+
+# 무지개 시맨틱 컬러
+redColor    = "#EF4444"
+orangeColor = "#F97316"
+yellowColor = "#EAB308"
+greenColor  = "#22C55E"
+blueColor   = "#3B82F6"
+violetColor = "#8B5CF6"
+grayColor   = "#6B7280"
+
+# 무지개 차트 컬러 (빨→주→노→초→파→남→보)
+chartCategoricalColors = [
+  "#EF4444",
+  "#F97316",
+  "#EAB308",
+  "#22C55E",
+  "#3B82F6",
+  "#6366F1",
+  "#8B5CF6"
+]
+
+# 시퀀셜 (보라 그라데이션, 정확히 10개)
+chartSequentialColors = [
+  "#F5F3FF",
+  "#EDE9FE",
+  "#DDD6FE",
+  "#C4B5FD",
+  "#A78BFA",
+  "#8B5CF6",
+  "#7C3AED",
+  "#6D28D9",
+  "#5B21B6",
+  "#4C1D95"
+]
+
+[theme.sidebar]
+backgroundColor        = "#1E1B4B"
+secondaryBackgroundColor = "#2D2A6E"
+textColor              = "#EDE9FE"
+borderColor            = "#4C1D95"
+primaryColor           = "#A78BFA"
