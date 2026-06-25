@@ -1,6 +1,6 @@
 """
 마케팅 성과 대시보드
-- Downloads 폴더의 YYYY-MM-DD_channel.csv + YYYY-MM-DD_appsflyer.csv 자동 스캔
+- 파일 업로드 또는 로컬 폴더 자동 스캔 (로컬 실행 시)
 - 날짜/캠페인/그룹/소재 기준 자동 조인
 - 새 파일 추가 시 새로고침만 하면 자동 반영
 """
@@ -8,7 +8,7 @@ import streamlit as st
 import pandas as pd
 import altair as alt
 from pathlib import Path
-import re
+import io
 
 st.set_page_config(
     page_title="마케팅 성과 대시보드",
@@ -20,58 +20,63 @@ st.set_page_config(
 
 JOIN_KEYS = ["일", "캠페인", "그룹", "소재"]
 DEFAULT_FOLDER = Path.home() / "Downloads"
+IS_LOCAL = DEFAULT_FOLDER.exists()
 
 CHANNEL_COLS = ["노출", "클릭", "비용", "회원가입", "구매", "구매매출"]
 AF_COLS      = ["클릭", "회원가입", "구매", "구매매출"]
 
-# ── 데이터 로드 & 조인 ────────────────────────────────────────────────────────
+# ── 데이터 로드 헬퍼 ──────────────────────────────────────────────────────────
+
+def read_csv_safe(f) -> pd.DataFrame:
+    try:
+        return pd.read_csv(f, encoding="utf-8-sig")
+    except Exception:
+        if hasattr(f, "seek"):
+            f.seek(0)
+        return pd.read_csv(f, encoding="cp949")
+
 
 @st.cache_data(ttl=60)
-def scan_and_load(folder: str) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    """폴더에서 날짜별 CSV 전체 로드 후 concat."""
+def scan_local_folder(folder: str) -> tuple[pd.DataFrame, pd.DataFrame, list]:
     p = Path(folder)
-    ch_files = sorted(p.glob("*_channel.csv"))
-    af_files = sorted(p.glob("*_appsflyer.csv"))
-
     def read_all(files):
-        frames = []
-        for f in files:
-            try:
-                df = pd.read_csv(f, encoding="utf-8-sig")
-            except UnicodeDecodeError:
-                df = pd.read_csv(f, encoding="cp949")
-            frames.append(df)
+        frames = [read_csv_safe(f) for f in files]
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-    ch = read_all(ch_files)
-    af = read_all(af_files)
-
+    ch = read_all(sorted(p.glob("*_channel.csv")))
+    af = read_all(sorted(p.glob("*_appsflyer.csv")))
     dates = []
     if not ch.empty and "일" in ch.columns:
         ch["일"] = pd.to_datetime(ch["일"])
         dates = sorted(ch["일"].dt.date.unique().tolist())
-
     return ch, af, dates
 
 
-@st.cache_data(ttl=60)
-def build_joined(folder: str) -> pd.DataFrame:
-    """channel + appsflyer 조인 후 파생 지표 생성."""
-    ch, af, _ = scan_and_load(folder)
+def load_from_uploads(ch_files, af_files) -> tuple[pd.DataFrame, pd.DataFrame, list]:
+    def read_all(files):
+        frames = []
+        for f in files:
+            f.seek(0)
+            frames.append(read_csv_safe(f))
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    ch = read_all(ch_files)
+    af = read_all(af_files)
+    dates = []
+    if not ch.empty and "일" in ch.columns:
+        ch["일"] = pd.to_datetime(ch["일"])
+        dates = sorted(ch["일"].dt.date.unique().tolist())
+    return ch, af, dates
 
+
+def build_joined(ch: pd.DataFrame, af: pd.DataFrame) -> pd.DataFrame:
     if ch.empty:
         return pd.DataFrame()
-
     if af.empty:
         df = ch.copy()
     else:
         if "일" in af.columns:
             af["일"] = pd.to_datetime(af["일"])
-
-        # 공통 컬럼 suffix 처리
         overlap = [c for c in af.columns if c in ch.columns and c not in JOIN_KEYS]
         af_renamed = af.rename(columns={c: f"{c}_AF" for c in overlap})
-
         df = ch.merge(af_renamed, on=JOIN_KEYS, how="left")
 
     # 파생 지표
@@ -90,18 +95,61 @@ def build_joined(folder: str) -> pd.DataFrame:
 # ── 사이드바 ──────────────────────────────────────────────────────────────────
 
 with st.sidebar:
-    st.header(":material/folder_open: 데이터 폴더")
-    folder_input = st.text_input("폴더 경로", value=str(DEFAULT_FOLDER))
+    st.header(":material/upload_file: 데이터 업로드")
+    st.caption("채널 파일(`*_channel.csv`)과 AppsFlyer 파일(`*_appsflyer.csv`)을 올려주세요. 여러 날짜 파일을 한 번에 업로드할 수 있습니다.")
 
-    if st.button(":material/refresh: 새로고침", type="primary"):
-        st.cache_data.clear()
+    ch_uploads = st.file_uploader(
+        "채널 데이터 (`*_channel.csv`)",
+        type=["csv"],
+        accept_multiple_files=True,
+        key="ch_upload",
+    )
+    af_uploads = st.file_uploader(
+        "AppsFlyer 데이터 (`*_appsflyer.csv`)",
+        type=["csv"],
+        accept_multiple_files=True,
+        key="af_upload",
+    )
+
+    # 로컬 실행 시 폴더 스캔 옵션 추가 제공
+    use_local = False
+    if IS_LOCAL:
+        st.divider()
+        st.caption("또는 로컬 폴더에서 자동 스캔")
+        folder_input = st.text_input("폴더 경로", value=str(DEFAULT_FOLDER))
+        use_local = st.checkbox("폴더 자동 스캔 사용", value=not bool(ch_uploads))
+        if st.button(":material/refresh: 새로고침"):
+            st.cache_data.clear()
 
     st.divider()
+    st.header(":material/tune: 필터")
 
-    _, _, dates = scan_and_load(folder_input)
 
+# ── 데이터 로드 ───────────────────────────────────────────────────────────────
+
+if use_local and IS_LOCAL:
+    ch, af, dates = scan_local_folder(folder_input)
+elif ch_uploads:
+    ch, af, dates = load_from_uploads(ch_uploads, af_uploads or [])
+else:
+    st.title(":material/ads_click: 마케팅 성과 대시보드")
+    st.info(
+        "사이드바에서 **채널 데이터**(`*_channel.csv`) 파일을 업로드하면 분석이 시작됩니다.  \n"
+        "AppsFlyer 파일(`*_appsflyer.csv`)은 선택 사항입니다."
+    )
+    st.stop()
+
+df_full = build_joined(ch, af)
+
+if df_full.empty:
+    st.title(":material/ads_click: 마케팅 성과 대시보드")
+    st.warning("업로드된 파일에서 데이터를 읽지 못했습니다. 파일 형식을 확인해주세요.")
+    st.stop()
+
+# 날짜 필터 (사이드바에 삽입)
+with st.sidebar:
     if dates:
-        st.caption(f"데이터 기간: {dates[0]} ~ {dates[-1]}  ({len(dates)}일)")
+        st.caption(f"데이터 기간: {dates[0]} ~ {dates[-1]} ({len(dates)}일)")
         date_range = st.date_input(
             "날짜 범위",
             value=(dates[0], dates[-1]),
@@ -111,23 +159,6 @@ with st.sidebar:
     else:
         date_range = None
 
-    st.divider()
-    st.header(":material/tune: 필터")
-
-
-# ── 데이터 로드 ───────────────────────────────────────────────────────────────
-
-df_full = build_joined(folder_input)
-
-if df_full.empty:
-    st.title(":material/ads_click: 마케팅 성과 대시보드")
-    st.warning(
-        f"`{folder_input}` 폴더에서 `*_channel.csv` 파일을 찾지 못했습니다.  \n"
-        "파일명 형식: `2025-01-01_channel.csv`, `2025-01-01_appsflyer.csv`"
-    )
-    st.stop()
-
-# 날짜 필터
 df = df_full.copy()
 if date_range and len(date_range) == 2:
     start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
